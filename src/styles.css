@@ -20,25 +20,7 @@
 
 * { box-sizing: border-box; }
 
-.generator-tabs { display: flex; gap: 8px; flex-wrap: wrap; width: min(1360px, calc(100% - 48px)); margin: 20px auto 0; }
-.generator-tabs svg { width: 16px; height: 16px; }
-.generator-tabs .choice-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 0 1 auto; padding: 8px 16px; }
-.sql-number-fields { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; width: 100%; }
-.sql-lines { display: grid; gap: 18px; }
-.sql-line { border-bottom: 1px solid var(--line); padding-bottom: 18px; display: grid; gap: 10px; }
-.sql-line-heading, .sql-tax-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.sql-price-fields { display: grid; grid-template-columns: .6fr 1fr 1fr; gap: 10px; }
-.sql-totals { margin: 16px 0 0; }
-.sql-totals > div { display: flex; justify-content: space-between; padding: 8px 0; gap: 12px; }
-.sql-totals dd { margin: 0; font-weight: 700; }
-.sql-totals > div:last-child { border-top: 1px solid var(--line); font-size: 1.15rem; }
-.sql-pdf-preview { width: 100%; height: 85vh; min-height: 540px; border: 0; }
-.sql-generator .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.sql-generator textarea { width: 100%; resize: vertical; }
 @media (max-width: 600px) {
-  .sql-number-fields, .sql-generator .field-grid { grid-template-columns: 1fr; }
-  .generator-tabs { width: calc(100% - 32px); }
-  .sql-price-fields { grid-template-columns: 1fr; }
 }
 
 body {
@@ -548,4 +530,88 @@ select { padding-right: 12px; }
   .pdf-paste-zone { grid-template-columns: 1fr; }
   .pdf-paste-zone .secondary-button { width: 100%; }
   .service-add-actions { grid-template-columns: 1fr; }
+}
+
+/* Document workspace */
+:root { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --brand:#14594f; --ink:#192f2c; --line:#d6e0dc; }
+body { background:#f3f5f3; color:var(--ink); font-size:14px }
+.app-shell { width:100%; max-width:1640px; padding:76px 22px 42px }
+.actions { position:fixed; left:0; top:0; right:0; display:flex; gap:10px; align-items:center; justify-content:flex-end; padding:12px 24px; background:white; border-bottom:1px solid var(--line); z-index:3; min-height:68px }
+.actions a {text-decoration:none}
+.actions:before {content:"LEVINCE   /   BILLING"; margin-right:auto; font-size:12px; font-weight:700; color:var(--brand); letter-spacing:.14em; white-space:pre }
+.live-total { font-size:18px; font-weight:650; font-variant-numeric:tabular-nums; margin-right:8px }
+.live-total small { font-size:12px; color:var(--muted); margin-right:10px }
+.issue {position:absolute; right:12px; top:100%; padding:12px; max-width:94%; background:#ffede6; color:#902e16; box-shadow:0 4px 16px #0001; border-radius:8px}
+.mobile-switch {display:none}
+.topbar {align-items:center; padding:12px 0 20px; gap:12px; border:0}
+.topbar-right {display:flex; align-items:flex-end; gap:14px; width:auto}
+.topbar-actions {flex-wrap:nowrap}
+.brand-heading {gap:8px}
+.brand-heading img {width:54px;height:54px}
+.brand-label {font-size:10px; letter-spacing:.08em; margin-bottom:4px}
+h1 {font-size:24px; text-transform:capitalize; letter-spacing:-.035em}
+h2 {font-size:17px; letter-spacing:-.02em}
+.workspace {grid-template-columns:minmax(0,1fr) minmax(0,1fr); padding:0; gap:20px}
+.editor {background:none; padding:0; border:0}
+.section { background:white; border:1px solid #dfe6e2; padding:20px; margin-bottom:14px; border-radius:14px; position:relative; box-shadow:0 2px 4px #183d3304 }
+.section h2 {margin-bottom:14px}
+.label-toggle {position:absolute;right:14px;top:18px; padding:5px; color:var(--brand); font-weight:600; font-size:12px; background:none; border:0}
+.simple .particulars-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.simple .particular-row {grid-template-columns:1fr}
+.simple .particular-row>.field:first-child {display:none}
+input, select, textarea, .choice-button, .primary-button, .ghost-button, .ai-button,.secondary-button {border-radius:8px}
+textarea {min-height:80px}
+.paste-field textarea {height:116px}
+.pdf-paste-zone {padding:10px 14px; margin-bottom:12px; border-radius:9px}
+.paste-actions {gap:8px; margin-top:12px}
+.paste-actions span,.paste-actions small {flex-basis:100%;font-size:12px}
+.checks {margin-top:10px;background:#fff3ce;padding:12px;border-radius:8px;color:#745209;line-height:1.55;overflow-wrap:anywhere}
+.preview-panel {position:sticky;top:84px; background:#e1e7e4; border-radius:14px; overflow:hidden; border:1px solid var(--line)}
+.tools {display:flex;align-items:center;gap:4px;background:white;padding:10px 12px;font-size:12px}
+.tools strong {margin-right:auto; font-size:14px;color:var(--brand)}
+.tools button,.mobile-switch {border:0;background:#f1f5f3;color:var(--ink);font-weight:600;min-width:32px;height:32px;border-radius:7px}
+.tools button:hover {background:#ddece7}
+.desk {height:calc(100dvh - 165px);overflow:auto;padding:18px;overscroll-behavior:contain}
+.desk canvas {display:block;width:100%;box-shadow:0 3px 12px #132f2820;background:white}
+details summary {cursor:pointer;overflow-wrap:anywhere;font-weight:600;color:var(--brand);padding:6px 0}
+@media(max-width:1120px) {
+  .topbar-right {display:grid;gap:8px}
+  .workspace {grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:12px}
+  .section {padding:14px}
+  .service-group {padding:10px}
+  .service-line-row.is-charge {grid-template-columns:minmax(64px,1fr) minmax(86px,2fr)}
+  .service-line-row.is-charge .description-input {grid-column:1/-1}
+}
+@media(max-width:960px) {
+  .actions:before {display:none}
+  .app-shell {width:100%;max-width:760px;padding:14px 12px 110px}
+  .actions {top:auto;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);gap:6px}
+  .actions .primary-button,.actions .ghost-button {padding:0 10px;font-size:13px;min-height:42px}
+  .live-total {margin-right:auto; font-size:15px;overflow-wrap:anywhere;min-width:0}
+  .live-total small {display:block;font-size:11px;margin-bottom:3px}
+  .issue {top:auto;bottom:100%}
+  .mobile-switch {display:block;min-height:42px;color:var(--brand);padding:0 10px}
+  .topbar {flex-direction:column;align-items:stretch;gap:12px;padding:0 2px 14px}
+  .topbar-right {justify-items:stretch}
+  .brand-heading img {width:40px;height:40px}
+  h1 {font-size:21px}
+  .workspace {display:block}
+  [data-preview=false] .preview-panel,[data-preview=true] .editor,[data-preview=true] .topbar {display:none}
+  .preview-panel {position:static}
+  .desk {height:calc(100dvh - 155px);padding:10px}
+  .tools {gap:2px;padding:8px}
+  .tools strong {font-size:12px}
+  .service-add-actions {display:flex}
+  .service-add-actions button {flex:1; font-size:12px;gap:3px;padding:4px}
+  input,select,textarea {font-size:16px}
+  .paste-actions button {padding:0 8px;font-size:12px;gap:4px}
+  .topbar-actions {display:flex}
+  .label-toggle {top:12px}
+}
+@media(max-width:520px) {
+  .simple .particulars-grid {grid-template-columns:1fr}
+  .actions:has(a) {flex-wrap:wrap}
+  .actions:has(a) .live-total {flex:1 1 85px}
+  .actions:has(a) a,.actions:has(a) button {font-size:12px;padding:0 6px}
+  .pdf-paste-zone span {display:none}
 }

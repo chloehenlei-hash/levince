@@ -1,3 +1,5 @@
+import { LivePreview, ActionBar, useView } from "./LivePreview";
+import { Screenshot, Checks } from "./QuickTools";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
@@ -5,7 +7,6 @@ import {
   Plus,
   RefreshCcw,
   RotateCcw,
-  Share2,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -29,7 +30,7 @@ import {
   PAYMENT_PROFILES,
   validateInvoice,
 } from "./pdf/invoicePdf";
-import { parsePastedInvoiceDetails as parseInvoiceTextDetails } from "./utils/invoiceTextParser";
+import { cleanDraft, fillBooking, isBooking } from "./utils/quickPaste";
 import { getPdfFileFromPaste, parsePastedPdfInvoice } from "./utils/pdfInvoiceParser";
 import { nextDocumentNumber, withoutPaymentDetails } from "./utils/invoiceForm";
 import { callWorkflowApi } from "./workflowApi.js";
@@ -56,16 +57,16 @@ function readStoredDraft() {
   const today = getCurrentInvoiceDate();
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return { ...defaultInvoiceData(), invoiceDate: today };
+    if (!stored) return { ...createEmptyInvoiceData(), invoiceDate: today };
     const draft = normaliseInvoiceData(JSON.parse(stored));
     const restored = withDefaultPaymentNotes({ ...draft, invoiceDate: today });
-    return restored;
+    return cleanDraft(restored);
   } catch {
-    return { ...defaultInvoiceData(), invoiceDate: today };
+    return { ...createEmptyInvoiceData(), invoiceDate: today };
   }
 }
 
-function Field({ label, value, onChange, placeholder, type = "text", required = false }) {
+function Field({ label, value, onChange, onPaste, placeholder, type = "text", required = false }) {
   return (
     <label className="field">
       <span>
@@ -74,6 +75,7 @@ function Field({ label, value, onChange, placeholder, type = "text", required = 
       </span>
       <input
         type={type}
+        onPaste={onPaste}
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
@@ -92,6 +94,11 @@ function Section({ title, children }) {
 }
 
 export default function InvoiceGenerator() {
+  const view = useView();
+  const revision = useRef(0);
+  const [source, setSource] = useState("");
+  const [previous, setPrevious] = useState(null);
+  const [pending, setPending] = useState(null);
   const [invoice, setInvoice] = useState(readStoredDraft);
   const [previewUrl, setPreviewUrl] = useState("");
   const [generatedBlob, setGeneratedBlob] = useState(null);
@@ -107,12 +114,15 @@ export default function InvoiceGenerator() {
   const lastPreviewUrl = useRef("");
   const pdfInputRef = useRef(null);
 
-  const missingFields = useMemo(() => validateInvoice(invoice), [invoice]);
+  const [labels, setLabels] = useState(false);
+  useEffect(()=>{revision.current++; clearGeneratedOutput(); setError("");},[invoice,tableLayout]);
+  useEffect(()=>{revision.current++;},[quickPasteText]);
   const subtotal = useMemo(() => getInvoiceSubtotal(invoice), [invoice]);
   const total = useMemo(() => getInvoiceTotal(invoice), [invoice]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(invoice));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(invoice)); }
+    catch { setError("Local storage unavailable. Draft not saved."); }
   }, [invoice]);
 
   useEffect(
@@ -125,14 +135,19 @@ export default function InvoiceGenerator() {
   useEffect(() => {
     async function handlePaste(event) {
       const file = getPdfFileFromPaste(event);
-      if (!file) return;
+      if (!file) {
+        if (!event.defaultPrevented && !event.target.closest?.("input, textarea, select, [contenteditable]") && !view.show) {
+          handleQuickPaste(event);
+        }
+        return;
+      }
       event.preventDefault();
       await applyPdfFile(file);
     }
 
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [invoice]);
+  }, [invoice, source, view.show]);
 
   function updateInvoice(field, value) {
     setInvoice((current) => ({ ...current, [field]: value }));
@@ -162,6 +177,7 @@ export default function InvoiceGenerator() {
     try {
       const parsed = await parsePastedPdfInvoice(file, invoice);
       const next = withDefaultPaymentNotes(parsed);
+      setSource(""); setPending(null); setPrevious(null);
       setInvoice(next);
       clearGeneratedOutput();
       setError("");
@@ -354,7 +370,9 @@ export default function InvoiceGenerator() {
 
     setIsGenerating(true);
     try {
+      const request = revision.current;
       const result = await generateInvoicePdf({ ...invoice, tableLayout });
+      if (request !== revision.current) return;
       if (lastPreviewUrl.current) URL.revokeObjectURL(lastPreviewUrl.current);
       const url = URL.createObjectURL(result.blob);
       lastPreviewUrl.current = url;
@@ -402,6 +420,7 @@ export default function InvoiceGenerator() {
 
   function resetToSample() {
     setInvoice({ ...defaultInvoiceData(), invoiceDate: getCurrentInvoiceDate() });
+    setSource(""); setPending(null); setPrevious(null); setQuickPasteText(""); setQuickPasteStatus("");
     setTableLayout("normal");
     setError("");
     clearGeneratedOutput();
@@ -409,22 +428,40 @@ export default function InvoiceGenerator() {
 
   function clearForm() {
     setInvoice({ ...createEmptyInvoiceData(), invoiceDate: getCurrentInvoiceDate() });
+    setSource(""); setPending(null); setPrevious(null); setQuickPasteText(""); setQuickPasteStatus("");
     setTableLayout("normal");
     setError("");
-    setQuickPasteStatus("");
     clearGeneratedOutput();
   }
 
-  function applyNormalPasteText(value) {
-    const text = String(value || "").trim();
-    if (!text) {
-      setQuickPasteStatus("Paste invoice details first.");
+  function applyNormalPasteText(value, decisions = {}, original = value, warnings = []) {
+    const text = value.trim();
+    if (!text) { setQuickPasteStatus("Paste booking details first."); return; }
+    const { invoice: next, choices, checkedText } = fillBooking(text, invoice, decisions);
+    if (choices.length) {
+      setPending({text, decisions, original, warnings, choice: choices[0]});
+      setQuickPasteStatus("Choose a price to fill this booking.");
       return;
     }
-
-    setInvoice((current) => parseInvoiceTextDetails(text, current));
-    setQuickPasteStatus("Normal organise complete. Please review the details.");
+    setPrevious({invoice, source});
+    setPending(null);
+    setSource({text:original === text && Object.keys(decisions).length ? checkedText : original, warnings});
+    setInvoice(next);
+    setQuickPasteStatus("Filled automatically. Check the preview before export.");
     setError("");
+  }
+
+  function choosePrice(mode) {
+    const {text,decisions,original,warnings,choice} = pending;
+    applyNormalPasteText(text, {...decisions,[choice.i]:mode},original,warnings);
+  }
+
+  function undoPaste() {
+    setInvoice(previous.invoice);
+    setSource(previous.source);
+    setPrevious(null);
+    setPending(null);
+    setQuickPasteStatus("Previous draft restored.");
   }
 
   async function applyAiPasteText(value) {
@@ -436,14 +473,15 @@ export default function InvoiceGenerator() {
 
     setIsAiOrganising(true);
     setQuickPasteStatus("AI is organising the details...");
+    const request = revision.current;
     try {
       const result = await callWorkflowApi("parseInvoiceWithGemini", { text });
+      if (request !== revision.current) { setQuickPasteStatus("Details changed. Organise again."); return; }
       const organisedText = String(result.normalizedText || "").trim();
       if (!organisedText) throw new Error("No organised text returned.");
-      setInvoice((current) => parseInvoiceTextDetails(organisedText, current));
-      setQuickPasteStatus("AI organise complete. Please check the details and amounts.");
+      applyNormalPasteText(organisedText, {}, text, result.warnings);
     } catch (aiError) {
-      setQuickPasteStatus(aiError?.message || "AI organise failed. Try Normal Organise instead.");
+      if (request === revision.current) setQuickPasteStatus("AI unavailable. Use Organise for local parsing.");
     } finally {
       setIsAiOrganising(false);
     }
@@ -458,20 +496,35 @@ export default function InvoiceGenerator() {
     applyAiPasteText(quickPasteText);
   }
 
+  function handleNumberPaste(event) {
+    const text = event.clipboardData?.getData("text/plain")?.trim();
+    if (!text) return;
+    if (isBooking(text)) return handleQuickPaste(event);
+    if (/[\r\n@*]|(?:company|address|email|website|vat|trn)\s*[:：]/i.test(text)) {
+      event.preventDefault();
+      setQuickPasteText(text);
+      setQuickPasteStatus("Moved to Quick Paste. Document number unchanged.");
+      setPending(null);
+    }
+  }
+
   function handleQuickPaste(event) {
-    const text = event.clipboardData?.getData("text/plain") || "";
+    const text = (event.clipboardData?.getData("text/plain") || "").trim();
     if (!text.trim()) return;
-    setQuickPasteStatus("Details pasted. Choose Normal Organise or AI Organise.");
+    if (!isBooking(text)) return;
+    event.preventDefault();
+    setQuickPasteText(text);
+    applyNormalPasteText(text);
   }
 
   return (
-    <main className="app-shell">
+    <main data-preview={view.show} className="app-shell">
       <header className="topbar">
         <div className="brand-heading">
           <img src={`${import.meta.env.BASE_URL}assets/levince-logo.png`} alt="LeVince" />
           <div>
             <p className="brand-label">LeVince</p>
-            <h1>Invoice Generator</h1>
+            <h1>{invoice.documentLabel.toLowerCase()}</h1>
           </div>
         </div>
         <div className="topbar-right">
@@ -487,7 +540,7 @@ export default function InvoiceGenerator() {
               </div>
             </div>
             <div className="number-field">
-              <Field label="Document number" value={invoice.receiptNumber} required placeholder="104247" onChange={(value) => updateInvoice("receiptNumber", value)} />
+              <Field label="Document number" onPaste={handleNumberPaste} value={invoice.receiptNumber} required placeholder="104247" onChange={(value) => updateInvoice("receiptNumber", value)} />
               <button type="button" className="number-increment" onClick={() => updateInvoice("receiptNumber", nextDocumentNumber(invoice.receiptNumber))} title="Next document number" aria-label="Increment document number">
                 <Plus aria-hidden="true" />
               </button>
@@ -507,7 +560,7 @@ export default function InvoiceGenerator() {
       </header>
 
       <div className="workspace">
-        <form className="editor" onSubmit={(event) => event.preventDefault()}>
+        <form className={labels ? "editor" : "editor simple"} onSubmit={(event) => event.preventDefault()}>
           <Section title="Quick Paste">
             <input
               ref={pdfInputRef}
@@ -536,8 +589,8 @@ export default function InvoiceGenerator() {
             >
               <UploadCloud aria-hidden="true" />
               <div>
-                <strong>Paste PDF here</strong>
-                <span>Copy a PDF from WhatsApp, click this box, then press Cmd + V.</span>
+                <strong>Import PDF</strong>
+                <span>Paste or drop a PDF here.</span>
               </div>
               <button
                 type="button"
@@ -549,49 +602,42 @@ export default function InvoiceGenerator() {
               >
                 Choose PDF
               </button>
-              {quickPasteStatus ? <em>{quickPasteStatus}</em> : null}
             </div>
             <label className="field paste-field">
-              <span>Invoice details</span>
+              <span>Booking details</span>
               <textarea
                 value={quickPasteText}
-                placeholder={`Name : Melanie Chalil
-Company Name : -
-Email : melanie.chalil@gmail.com
-Mobile : 012-223 6976
-
-10th May
-Airport Transfer
-RM140
-
-13 May 2026
-Taipei Chauffeur Service 10h 13000 TWD
-Alphard
-
-**Additional hourly rate @ 1500 TWD / hour
-**Inclusive one airport transfer on 13rd and 15th May.
-
-Remark
-For airport arrival, 90 minutes waiting time is included.`}
-                onChange={(event) => setQuickPasteText(event.target.value)}
+                placeholder={"Paste a WhatsApp booking or upload a screenshot…\n\n11 Jan  KLIA to St Regis\n18 seater RM400 x 2"}
+                onChange={(event) => {setQuickPasteText(event.target.value);setQuickPasteStatus("");setPending(null);}}
                 onPaste={handleQuickPaste}
               />
             </label>
-            <p className="mini-instruction">Each pasted line stays as its own invoice row. Choose AI only when the text is messy.</p>
+            <p className="mini-instruction">Paste a full booking to fill automatically. Only AI Organise sends text to Gemini.</p>
             <div className="paste-actions">
-              <button type="button" className="secondary-button" onClick={applyQuickPaste}>
+              <button type="button" className="secondary-button" disabled={isAiOrganising} onClick={applyQuickPaste}>
                 <FileText aria-hidden="true" />
-                Normal Organise
+                Apply edits
               </button>
               <button type="button" className="ai-button" onClick={applyAiQuickPaste} disabled={isAiOrganising}>
                 {isAiOrganising ? <Loader2 className="spin" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
                 AI Organise
               </button>
-              {quickPasteStatus ? <span>{quickPasteStatus}</span> : null}
+              {previous && !pending && <button type="button" className="ghost-button" onClick={undoPaste}>Undo paste</button>}
+              {quickPasteStatus ? <span role="status">{quickPasteStatus}</span> : null}
+              <Screenshot append={setQuickPasteText}/>
             </div>
+            {pending ? <div className="checks" role="alert">
+              <b>{pending.choice.row}</b>
+              <div>Is the quoted amount for all {pending.choice.n} vehicles or each one?</div>
+              <div className="paste-actions">
+                <button type="button" className="ghost-button" onClick={()=>choosePrice("total")}>RM {formatAmount(pending.choice.price)} total</button>
+                <button type="button" className="ghost-button" onClick={()=>choosePrice("each")}>RM {formatAmount(pending.choice.price)} each</button>
+              </div>
+            </div> : <Checks source={source} invoice={invoice}/> }
           </Section>
 
           <Section title="Customer">
+            <button className="label-toggle" type="button" aria-pressed={labels} onClick={()=>setLabels(!labels)}>{labels ? "Done" : "Edit PDF labels"}</button>
             <div className="particulars-grid">
               <div className="particular-row">
                 <Field
@@ -601,7 +647,7 @@ For airport arrival, 90 minutes waiting time is included.`}
                   onChange={(value) => updateHeaderLabel("companyName", value)}
                 />
                 <Field
-                  label="Company value"
+                  label={getHeaderLabel("companyName")}
                   value={invoice.companyName}
                   placeholder="ABC Logistics Sdn Bhd"
                   onChange={(value) => updateInvoice("companyName", value)}
@@ -615,7 +661,7 @@ For airport arrival, 90 minutes waiting time is included.`}
                   onChange={(value) => updateHeaderLabel("customerName", value)}
                 />
                 <Field
-                  label="Customer value"
+                  label={getHeaderLabel("customerName")}
                   value={invoice.customerName}
                   required
                   placeholder="Melanie Chalil"
@@ -630,7 +676,7 @@ For airport arrival, 90 minutes waiting time is included.`}
                   onChange={(value) => updateHeaderLabel("email", value)}
                 />
                 <Field
-                  label="Email / address value"
+                  label={getHeaderLabel("email")}
                   value={invoice.email}
                   placeholder="customer@email.com"
                   onChange={(value) => updateInvoice("email", value)}
@@ -644,7 +690,7 @@ For airport arrival, 90 minutes waiting time is included.`}
                   onChange={(value) => updateHeaderLabel("phone", value)}
                 />
                 <Field
-                  label="Phone value"
+                  label={getHeaderLabel("phone")}
                   value={invoice.phone}
                   placeholder="012-345 6789"
                   onChange={(value) => updateInvoice("phone", value)}
@@ -653,7 +699,7 @@ For airport arrival, 90 minutes waiting time is included.`}
             </div>
           </Section>
 
-          <Section title="Invoice">
+          <Section title="Document details">
             <div className="particulars-grid invoice-particulars">
               <div className="particular-row">
                 <Field
@@ -663,7 +709,7 @@ For airport arrival, 90 minutes waiting time is included.`}
                   onChange={(value) => updateHeaderLabel("invoiceDate", value)}
                 />
                 <Field
-                  label="Date value"
+                  label="Date"
                   value={invoice.invoiceDate}
                   required
                   placeholder={getCurrentInvoiceDate()}
@@ -678,7 +724,7 @@ For airport arrival, 90 minutes waiting time is included.`}
                   onChange={(value) => updateHeaderLabel("invoiceTitle", value)}
                 />
                 <Field
-                  label="Invoice title value"
+                  label="Document title"
                   value={invoice.invoiceTitle}
                   required
                   placeholder="LeVince Chauffeur Service"
@@ -734,7 +780,8 @@ For airport arrival, 90 minutes waiting time is included.`}
 
                   <div className="service-dates">
                     {group.dates.map((dateGroup) => (
-                      <div className="service-date-card" key={dateGroup.id}>
+                      <details className="service-date-card" key={dateGroup.id} open>
+                        <summary>{dateGroup.date || "Service"} · {dateGroup.lines[0]?.description || "Add details"}</summary>
                         <div className="service-date-header">
                           <Field
                             label="Service date (optional)"
@@ -830,7 +877,7 @@ For airport arrival, 90 minutes waiting time is included.`}
                             <Plus aria-hidden="true" /> Blank line
                           </button>
                         </div>
-                      </div>
+                      </details>
                     ))}
                   </div>
 
@@ -912,44 +959,13 @@ For airport arrival, 90 minutes waiting time is included.`}
             </label>
           </Section>
 
-          {error ? <p className="error-message">{error}</p> : null}
-          {!error && missingFields.length ? (
-            <p className="hint">Required before generating: {missingFields.join(", ")}.</p>
-          ) : null}
-
-          <div className="generate-bar">
-            <button type="button" className="primary-button" onClick={handleGenerate} disabled={isGenerating}>
-              {isGenerating ? <Loader2 className="spin" aria-hidden="true" /> : <FileText aria-hidden="true" />}
-              Generate PDF
-            </button>
-            {previewUrl ? (
-              <button type="button" className="download-button" onClick={handleShare} disabled={isSharing}>
-                {isSharing ? <Loader2 className="spin" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
-                {isSharing ? "Opening Share..." : "Share PDF"}
-              </button>
-            ) : null}
-          </div>
         </form>
-
-        <aside className="preview-panel">
-          <div className="preview-header">
-            <div>
-              <p>Output preview</p>
-              <h2>{filename || "No PDF generated yet"}</h2>
-            </div>
-          </div>
-          <div className="pdf-frame">
-            {previewUrl ? (
-              <iframe title="Generated invoice preview" src={previewUrl} />
-            ) : (
-              <div className="empty-state">
-                <FileText aria-hidden="true" />
-                <span>Fill in the invoice fields and generate the PDF.</span>
-              </div>
-            )}
-          </div>
-        </aside>
-      </div>
+      <LivePreview invoice={invoice} tableLayout={tableLayout} />
+    </div>
+    <ActionBar {...view} error={error} total={pending ? "Pending" : invoice.currency + " " + formatAmount(total)}>
+      {previewUrl && !pending ? <><a className="primary-button" href={previewUrl} download={filename}>Download PDF</a><button type="button" className="ghost-button" disabled={isSharing} onClick={handleShare}>Share</button></> :
+      <button type="button" className="primary-button" disabled={isGenerating || isAiOrganising || Boolean(pending)} onClick={handleGenerate}>{isGenerating ? "Generating…" : "Generate PDF"}</button>}
+    </ActionBar>
     </main>
   );
 }
