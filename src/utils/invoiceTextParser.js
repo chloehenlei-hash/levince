@@ -1,3 +1,4 @@
+import { bookingText } from "./booking.js";
 import {
   createServiceDate,
   createServiceGroup,
@@ -76,10 +77,10 @@ const KNOWN_CURRENCY_PARTS = [
   "KRW",
 ];
 const KNOWN_CURRENCY_PATTERN = KNOWN_CURRENCY_PARTS.join("|");
-const CURRENCY_PATTERN = [...KNOWN_CURRENCY_PARTS, "[A-Z]{3}"].join("|");
+const CURRENCY_PATTERN = KNOWN_CURRENCY_PATTERN;
 const QTY_PATTERN = "\\d+(?:\\.\\d+)?\\s*(?:h|hr|hrs|hour|hours|x|pax|%)?";
 const DATE_DAY_PATTERN = "\\d{1,2}(?:st|nd|rd|th)?";
-const DATE_MONTH_PATTERN = "[A-Za-z]+";
+const DATE_MONTH_PATTERN = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
 const DATE_YEAR_PATTERN = "\\d{4}";
 const DATE_SEPARATOR_PATTERN = "(?:-|\\bto\\b|\\u2013|\\u2014)";
 const SINGLE_DATE_PATTERN = `${DATE_DAY_PATTERN}\\s+${DATE_MONTH_PATTERN}(?:\\s+${DATE_YEAR_PATTERN})?`;
@@ -561,7 +562,7 @@ function parseStandaloneDocumentLine(value) {
 export function parsePastedInvoiceDetails(rawText, currentInvoice) {
   const nextInvoice = normaliseInvoiceData(currentInvoice);
   nextInvoice.totalOverride = "";
-  const pastedLines = String(rawText || "")
+  const pastedLines = bookingText(rawText)
     .split(/\r?\n/)
     .map((line) => line.trim());
   while (pastedLines.length && !pastedLines[0]) pastedLines.shift();
@@ -926,7 +927,6 @@ export function parsePastedInvoiceDetails(rawText, currentInvoice) {
       }
 
       isInRemarkSection = true;
-      currentDateGroup.lines.push(createDescriptionOnlyLine("Remark"));
       pendingLine = null;
       lastCompletedLine = null;
       currentServiceContext = "";
@@ -1096,9 +1096,6 @@ export function parsePastedInvoiceDetails(rawText, currentInvoice) {
   if (overflowContacts.length) {
     const dateGroup = dateGroups[dateGroups.length - 1] || { ...createServiceDate({ date: "" }), lines: [] };
     if (!dateGroups.length) dateGroups.push(dateGroup);
-    if (!dateGroup.lines.some((line) => isRemarkHeading(line.description))) {
-      dateGroup.lines.push(createDescriptionOnlyLine("Remark"));
-    }
     overflowContacts.forEach(({ label, value }) => {
       dateGroup.lines.push(createDescriptionOnlyLine(`${label}: ${value}`));
     });

@@ -55,7 +55,7 @@ function rowsFromItems(items) {
   return rows.sort((a, b) => b.y - a.y);
 }
 
-async function loadPdfJs() {
+export async function loadPdfJs() {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.js");
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
   return pdfjs;
